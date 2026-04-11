@@ -1,192 +1,289 @@
-"""Training entrypoint for Multi-Task Visual Perception Pipeline
-"""
+"""Training entrypoint for Multi-Task Visual Perception Pipeline."""
 
+import os
 import torch
 import torch.nn as nn
 import torch.optim as optim
-from torch.utils.data import DataLoader
-import os
+from torch.utils.data import DataLoader, Subset
+import albumentations as A
+from albumentations.pytorch import ToTensorV2
+from sklearn.metrics import f1_score
 
-# Import your custom modules
 from data.pets_dataset import OxfordIIITPetDataset
 from models.classification import VGG11Classifier
 from models.localization import VGG11Localizer
 from models.segmentation import VGG11UNet
 from losses.iou_loss import IoULoss
 
-def get_dataloaders(batch_size=32):
-    """Loads dataset utilizing the internal split and augmentation logic."""
-    print("Loading Augmented Datasets...")
-    
-    # Initialize separate datasets to trigger the correct Albumentations pipelines
-    train_dataset = OxfordIIITPetDataset(root_directory='./dataset', split='train')
-    val_dataset = OxfordIIITPetDataset(root_directory='./dataset', split='val')
-    
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=2)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=2)
-    
+
+# -----------------------------------------------------------------------
+# Transforms
+# -----------------------------------------------------------------------
+
+def get_transforms(input_size: int = 224):
+    """Returns (train_transform, val_transform) Albumentations pipelines."""
+
+    bbox_params = A.BboxParams(
+        format="pascal_voc",
+        label_fields=["class_labels"],
+        clip=True,               # clamp boxes to image boundary after augmentation
+        min_visibility=0.1,      # drop boxes that become nearly invisible
+    )
+
+    train_transform = A.Compose([
+        A.Resize(height=input_size, width=input_size),
+        A.HorizontalFlip(p=0.5),
+        A.ShiftScaleRotate(shift_limit=0.05, scale_limit=0.05, rotate_limit=15, p=0.4),
+        A.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2, hue=0.1, p=0.5),
+        A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
+        ToTensorV2(),
+    ], bbox_params=bbox_params)
+
+    val_transform = A.Compose([
+        A.Resize(height=input_size, width=input_size),
+        A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
+        ToTensorV2(),
+    ], bbox_params=bbox_params)
+
+    return train_transform, val_transform
+
+
+# -----------------------------------------------------------------------
+# Data loading  (friend's Subset strategy)
+# -----------------------------------------------------------------------
+
+def get_dataloaders(batch_size: int = 32):
+    """
+    Loads full dataset twice (train & val transforms), then splits by
+    reproducible indices — same strategy as reference implementation.
+    """
+    print("Loading datasets...")
+    train_transform, val_transform = get_transforms()
+
+    # Load full dataset with train transforms
+    full_train_dataset = OxfordIIITPetDataset(
+        root_directory="./dataset",
+        transforms=train_transform,
+    )
+
+    val_size   = int(0.2 * len(full_train_dataset))
+    train_size = len(full_train_dataset) - val_size
+
+    # Reproducible shuffle (seed=42, same as reference)
+    generator = torch.Generator().manual_seed(42)
+    indices       = torch.randperm(len(full_train_dataset), generator=generator).tolist()
+    train_indices = indices[:train_size]
+    val_indices   = indices[train_size:]
+
+    train_data = Subset(full_train_dataset, train_indices)
+
+    # Separate dataset instance with val transforms for the val split
+    full_val_dataset = OxfordIIITPetDataset(
+        root_directory="./dataset",
+        transforms=val_transform,
+    )
+    val_data = Subset(full_val_dataset, val_indices)
+
+    print(f"Total: {len(full_train_dataset)} | Train: {len(train_data)} | Val: {len(val_data)}")
+
+    use_pin_memory  = torch.cuda.is_available()
+    optimal_workers = min(4, os.cpu_count())
+
+    train_loader = DataLoader(
+        train_data, batch_size=batch_size, shuffle=True,
+        num_workers=optimal_workers, pin_memory=use_pin_memory,
+    )
+    val_loader = DataLoader(
+        val_data, batch_size=batch_size, shuffle=False,
+        num_workers=optimal_workers, pin_memory=use_pin_memory,
+    )
     return train_loader, val_loader
 
-def train_classifier(train_loader, val_loader, device, num_epochs=10):
+
+# -----------------------------------------------------------------------
+# Task trainers
+# -----------------------------------------------------------------------
+
+def train_classifier(train_loader, val_loader, device, num_epochs: int = 10):
     print("\n--- Starting Task 1: Training Classifier ---")
-    model = VGG11Classifier(num_classes=37, in_channels=3).to(device)
-    optimizer = optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-4) # Added weight decay here too!
-    
+
+    model     = VGG11Classifier(num_classes=37, in_channels=3).to(device)
+    # No weight_decay — not used in reference implementation
+    optimizer = optim.Adam(model.parameters(), lr=1e-4)
+    # Scheduler driven by macro-F1 (higher = better)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode='max', factor=0.5, patience=5
+        optimizer, mode="max", factor=0.5, patience=3
     )
     criterion = nn.CrossEntropyLoss()
-    
-    best_acc = 0.0
-    
+
+    best_f1 = 0.0
+
     for epoch in range(num_epochs):
+        # ---- train ----
         model.train()
         running_loss = 0.0
-        
+        all_train_preds, all_train_labels = [], []
+
         for images, labels, _, _ in train_loader:
             images, labels = images.to(device), labels.to(device)
-            
+
             optimizer.zero_grad()
             outputs = model(images)
-            loss = criterion(outputs, labels)
+            loss    = criterion(outputs, labels)
             loss.backward()
             optimizer.step()
             running_loss += loss.item()
-            
-        # Validation
+
+            preds = torch.argmax(outputs, dim=1)
+            all_train_preds.extend(preds.cpu().numpy())
+            all_train_labels.extend(labels.cpu().numpy())
+
+        train_f1 = f1_score(all_train_labels, all_train_preds, average="macro")
+
+        # ---- val ----
         model.eval()
-        correct, total = 0, 0
+        all_val_preds, all_val_labels = [], []
+
         with torch.no_grad():
             for images, labels, _, _ in val_loader:
                 images, labels = images.to(device), labels.to(device)
                 outputs = model(images)
-                _, predicted = torch.max(outputs.data, 1)
-                total += labels.size(0)
-                correct += (predicted == labels).sum().item()
-                
-        val_acc = correct / total
-        print(f"Epoch [{epoch+1}/{num_epochs}] | Train Loss: {running_loss/len(train_loader):.4f} | Val Accuracy: {val_acc:.4f}")
-        scheduler.step(val_acc)
-        # Save Checkpoint per checkpoints.md instructions
-        if val_acc > best_acc:
-            best_acc = val_acc
-            print(f"🌟 New best classifier! Saving classifier.pth...")
-            torch.save({
-                "state_dict": model.state_dict(),
-                "epoch": epoch,
-                "best_metric": best_acc,
-            }, "classifier.pth")
+                preds   = torch.argmax(outputs, dim=1)
+                all_val_preds.extend(preds.cpu().numpy())
+                all_val_labels.extend(labels.cpu().numpy())
 
-def train_localizer(train_loader, val_loader, device, num_epochs=10):
+        val_f1 = f1_score(all_val_labels, all_val_preds, average="macro")
+
+        print(
+            f"Epoch [{epoch+1}/{num_epochs}] | "
+            f"Train Loss: {running_loss/len(train_loader):.4f} | "
+            f"Train F1: {train_f1:.4f} | Val F1: {val_f1:.4f}"
+        )
+
+        scheduler.step(val_f1)   # plateau on macro-F1
+
+        if val_f1 > best_f1:
+            best_f1 = val_f1
+            print(f"  --> New best classifier! (Val F1: {best_f1:.4f}) Saving classifier.pth...")
+            torch.save(
+                {"state_dict": model.state_dict(), "epoch": epoch, "best_metric": best_f1},
+                "classifier.pth",
+            )
+
+
+def train_localizer(train_loader, val_loader, device, num_epochs: int = 10):
     print("\n--- Starting Task 2: Training Localizer ---")
-    model = VGG11Localizer(in_channels=3).to(device)
-    optimizer = optim.Adam(model.parameters(), lr=1e-4)
-    
-    # EXACTLY AS REQUESTED: MSE + Custom IoU Loss
+
+    model        = VGG11Localizer(in_channels=3).to(device)
+    optimizer    = optim.Adam(model.parameters(), lr=1e-4)
     mse_criterion = nn.MSELoss()
     iou_criterion = IoULoss(reduction="mean")
-    
-    best_loss = float('inf') # For loss, lower is better
-    
+
+    best_loss = float("inf")
+
     for epoch in range(num_epochs):
         model.train()
         running_loss = 0.0
-        
+
         for images, _, bboxes, _ in train_loader:
             images, bboxes = images.to(device), bboxes.to(device)
-            
+
             optimizer.zero_grad()
-            outputs = model(images)
-            
-            # Combine losses
-            loss_mse = mse_criterion(outputs, bboxes)
-            loss_iou = iou_criterion(outputs, bboxes)
-            loss = loss_mse + loss_iou
-            
+            outputs  = model(images)
+            loss     = mse_criterion(outputs, bboxes) + iou_criterion(outputs, bboxes)
             loss.backward()
             optimizer.step()
             running_loss += loss.item()
-            
-        # Validation
+
         model.eval()
         val_loss = 0.0
         with torch.no_grad():
             for images, _, bboxes, _ in val_loader:
                 images, bboxes = images.to(device), bboxes.to(device)
-                outputs = model(images)
-                loss = mse_criterion(outputs, bboxes) + iou_criterion(outputs, bboxes)
-                val_loss += loss.item()
-                
+                outputs  = model(images)
+                val_loss += (mse_criterion(outputs, bboxes) + iou_criterion(outputs, bboxes)).item()
+
         avg_val_loss = val_loss / len(val_loader)
-        print(f"Epoch [{epoch+1}/{num_epochs}] | Train Loss: {running_loss/len(train_loader):.4f} | Val Loss: {avg_val_loss:.4f}")
-        
+        print(
+            f"Epoch [{epoch+1}/{num_epochs}] | "
+            f"Train Loss: {running_loss/len(train_loader):.4f} | Val Loss: {avg_val_loss:.4f}"
+        )
+
         if avg_val_loss < best_loss:
             best_loss = avg_val_loss
-            print(f"🌟 New best localizer! Saving localizer.pth...")
-            torch.save({
-                "state_dict": model.state_dict(),
-                "epoch": epoch,
-                "best_metric": best_loss,
-            }, "localizer.pth")
+            print(f"  --> New best localizer! Saving localizer.pth...")
+            torch.save(
+                {"state_dict": model.state_dict(), "epoch": epoch, "best_metric": best_loss},
+                "localizer.pth",
+            )
 
-def train_segmentation(train_loader, val_loader, device, num_epochs=10):
+
+def train_segmentation(train_loader, val_loader, device, num_epochs: int = 10):
     print("\n--- Starting Task 3: Training U-Net Segmentation ---")
-    model = VGG11UNet(num_classes=3, in_channels=3).to(device)
+
+    model     = VGG11UNet(num_classes=3, in_channels=3).to(device)
     optimizer = optim.Adam(model.parameters(), lr=1e-4)
-    
-    # CrossEntropy is standard for multi-class semantic segmentation
     criterion = nn.CrossEntropyLoss()
-    
+
     best_acc = 0.0
-    
+
     for epoch in range(num_epochs):
         model.train()
         running_loss = 0.0
-        
+
         for images, _, _, masks in train_loader:
-            images, masks = images.to(device), masks.to(device)
-            
+            images = images.to(device)
+            masks  = torch.clamp(masks.to(device).long(), min=0, max=2)
+
             optimizer.zero_grad()
             outputs = model(images)
-            loss = criterion(outputs, masks)
+            loss    = criterion(outputs, masks)
             loss.backward()
             optimizer.step()
             running_loss += loss.item()
-            
-        # Validation (Pixel Accuracy)
+
         model.eval()
         correct_pixels, total_pixels = 0, 0
         with torch.no_grad():
             for images, _, _, masks in val_loader:
-                images, masks = images.to(device), masks.to(device)
+                images = images.to(device)
+                masks  = torch.clamp(masks.to(device).long(), min=0, max=2)
                 outputs = model(images)
                 _, predicted = torch.max(outputs.data, 1)
-                
-                total_pixels += masks.numel()
+                total_pixels   += masks.numel()
                 correct_pixels += (predicted == masks).sum().item()
-                
+
         pixel_acc = correct_pixels / total_pixels
-        print(f"Epoch [{epoch+1}/{num_epochs}] | Train Loss: {running_loss/len(train_loader):.4f} | Val Pixel Acc: {pixel_acc:.4f}")
-        
+        print(
+            f"Epoch [{epoch+1}/{num_epochs}] | "
+            f"Train Loss: {running_loss/len(train_loader):.4f} | Val Pixel Acc: {pixel_acc:.4f}"
+        )
+
         if pixel_acc > best_acc:
             best_acc = pixel_acc
-            print(f"🌟 New best U-Net! Saving unet.pth...")
-            torch.save({
-                "state_dict": model.state_dict(),
-                "epoch": epoch,
-                "best_metric": best_acc,
-            }, "unet.pth")
+            print(f"  --> New best U-Net! Saving unet.pth...")
+            torch.save(
+                {"state_dict": model.state_dict(), "epoch": epoch, "best_metric": best_acc},
+                "unet.pth",
+            )
+
+
+# -----------------------------------------------------------------------
+# Entry point
+# -----------------------------------------------------------------------
 
 if __name__ == "__main__":
-    device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    device = torch.device(
+        "cuda" if torch.cuda.is_available()
+        else "mps" if torch.backends.mps.is_available()
+        else "cpu"
+    )
     print(f"Hardware Accel: Using {device}")
-    
-    # 1. Load Data
-    train_loader, val_loader = get_dataloaders(batch_size=16) # Lower batch size if you run out of RAM
-    
-    # 2. Train Models
+
+    train_loader, val_loader = get_dataloaders(batch_size=16)
+
     train_classifier(train_loader, val_loader, device, num_epochs=70)
     # train_localizer(train_loader, val_loader, device, num_epochs=70)
     # train_segmentation(train_loader, val_loader, device, num_epochs=25)
-    
-    print("\n🎉 All training complete! Checkpoints saved.")
+
+    print("\nAll training complete! Checkpoints saved.")
