@@ -22,7 +22,7 @@ class MultiTaskPerceptionModel(nn.Module):
             unet_path: Path to trained unet weights.
         """
         import gdown
-        gdown.download(id="15dlUd-koVNHjMnVCDR0J4n1iv6vCqqde", output=classifier_path, quiet=False)
+        gdown.download(id="1uYRu6yf_bbjxx_IxIDe9u1paxqmcn6vR", output=classifier_path, quiet=False)
         # gdown.download(id="<classifier.pth drive id>", output=classifier_path, quiet=False)
         # gdown.download(id="<localizer.pth drive id>", output=localizer_path, quiet=False)
         # gdown.download(id="<unet.pth drive id>", output=unet_path, quiet=False)
