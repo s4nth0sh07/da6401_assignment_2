@@ -40,7 +40,7 @@ class MultiTaskPerceptionModel(nn.Module):
         # localization_model.load_state_dict(torch.load(localizer_path, map_location='cpu'))
         # unet_model.load_state_dict(torch.load(unet_path, map_location='cpu'))
 
-        self.encoder = unet_model.encoder
+        self.encoder = classification_model.encoder
         self.adp_pool = nn.AdaptiveAvgPool2d((7, 7))
         
         self.classifier = classification_model.classifier
