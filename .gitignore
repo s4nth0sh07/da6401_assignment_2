@@ -5,3 +5,7 @@ dataset/
 test_local.py
 submission.zip
 my_code.zip
+test_weights.py
+bulldog.jpeg
+pussy_cat.jpg
+classifier.pth
