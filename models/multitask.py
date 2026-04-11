@@ -1,0 +1,73 @@
+"""Unified multi-task model
+"""
+
+import torch
+import torch.nn as nn
+from models.classification import VGG11Classifier
+from models.localization import VGG11Localizer
+from models.segmentation import VGG11UNet
+
+class MultiTaskPerceptionModel(nn.Module):
+    """Shared-backbone multi-task model."""
+
+    def __init__(self, num_breeds: int = 37, seg_classes: int = 3, in_channels: int = 3, classifier_path: str = "classifier.pth", localizer_path: str = "localizer.pth", unet_path: str = "unet.pth"):
+        """
+        Initialize the shared backbone/heads using these trained weights.
+        Args:
+            num_breeds: Number of output classes for classification head.
+            seg_classes: Number of output classes for segmentation head.
+            in_channels: Number of input channels.
+            classifier_path: Path to trained classifier weights.
+            localizer_path: Path to trained localizer weights.
+            unet_path: Path to trained unet weights.
+        """
+        import gdown
+        gdown.download(id="1Ye8oHbN2cVd2gAB3r6Q-oDY_LUtm0j8q", output=classifier_path, quiet=False)
+        # gdown.download(id="<classifier.pth drive id>", output=classifier_path, quiet=False)
+        # gdown.download(id="<localizer.pth drive id>", output=localizer_path, quiet=False)
+        # gdown.download(id="<unet.pth drive id>", output=unet_path, quiet=False)
+
+        super().__init__()
+        classification_model = VGG11Classifier(num_classes = num_breeds, in_channels = in_channels)
+        localization_model = VGG11Localizer(in_channels = in_channels)
+        unet_model = VGG11UNet(num_classes = seg_classes, in_channels = in_channels)
+
+        classification_model.load_state_dict(torch.load(classifier_path, map_location='cpu'))
+        # classification_model.load_state_dict(torch.load(classifier_path, map_location='cpu'))
+        # localization_model.load_state_dict(torch.load(localizer_path, map_location='cpu'))
+        # unet_model.load_state_dict(torch.load(unet_path, map_location='cpu'))
+
+        self.encoder = unet_model.encoder
+        self.adp_pool = nn.AdaptiveAvgPool2d((7, 7))
+        
+        self.classifier = classification_model.classifier
+        self.regressor = localization_model.regressor
+        self.unet_decoder = unet_model
+
+
+    def forward(self, x: torch.Tensor):
+        """Forward pass for multi-task model.
+        Args:
+            x: Input tensor of shape [B, in_channels, H, W].
+        Returns:
+            A dict with keys:
+            - 'classification': [B, num_breeds] logits tensor.
+            - 'localization': [B, 4] bounding box tensor.
+            - 'segmentation': [B, seg_classes, H, W] segmentation logits tensor
+        """
+        # TODO: Implement forward pass.
+        bottleneck, features = self.encoder(x, return_features = True)
+
+        pooled = self.adp_pool(bottleneck)
+        flattened = torch.flatten(pooled, start_dim = 1)
+
+        class_logits = self.classifier(flattened)
+        bbox = self.regressor(flattened)
+        mask_logits = self.unet_decoder.decode(bottleneck, features)
+
+        return {
+            'classification' : class_logits,
+            'localization' : bbox,
+            'segmentation' : mask_logits
+        }
+
