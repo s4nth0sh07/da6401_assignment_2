@@ -19,8 +19,8 @@ def get_dataloaders(batch_size=32):
     print("Loading Augmented Datasets...")
     
     # Initialize separate datasets to trigger the correct Albumentations pipelines
-    train_dataset = OxfordIIITPetDataset(root_dir='./dataset', split='train')
-    val_dataset = OxfordIIITPetDataset(root_dir='./dataset', split='val')
+    train_dataset = OxfordIIITPetDataset(root_directory='./dataset', split='train')
+    val_dataset = OxfordIIITPetDataset(root_directory='./dataset', split='val')
     
     train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=2)
     val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=2)
@@ -30,7 +30,11 @@ def get_dataloaders(batch_size=32):
 def train_classifier(train_loader, val_loader, device, num_epochs=10):
     print("\n--- Starting Task 1: Training Classifier ---")
     model = VGG11Classifier(num_classes=37, in_channels=3).to(device)
-    optimizer = optim.Adam(model.parameters(), lr=1e-4)
+    optimizer = optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-4) # Added weight decay here too!
+    
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, mode='max', factor=0.5, patience=5
+    )
     criterion = nn.CrossEntropyLoss()
     
     best_acc = 0.0
@@ -62,7 +66,7 @@ def train_classifier(train_loader, val_loader, device, num_epochs=10):
                 
         val_acc = correct / total
         print(f"Epoch [{epoch+1}/{num_epochs}] | Train Loss: {running_loss/len(train_loader):.4f} | Val Accuracy: {val_acc:.4f}")
-        
+        scheduler.step(val_acc)
         # Save Checkpoint per checkpoints.md instructions
         if val_acc > best_acc:
             best_acc = val_acc
@@ -182,7 +186,7 @@ if __name__ == "__main__":
     
     # 2. Train Models
     train_classifier(train_loader, val_loader, device, num_epochs=70)
-    train_localizer(train_loader, val_loader, device, num_epochs=70)
-    train_segmentation(train_loader, val_loader, device, num_epochs=25)
+    # train_localizer(train_loader, val_loader, device, num_epochs=70)
+    # train_segmentation(train_loader, val_loader, device, num_epochs=25)
     
     print("\n🎉 All training complete! Checkpoints saved.")
