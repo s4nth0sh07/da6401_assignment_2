@@ -370,13 +370,13 @@ if __name__ == "__main__":
 
     train_loader, val_loader = get_dataloaders(batch_size=16)
 
-    # 1. Classification (Commented out because you already trained it)
-    # train_classifier(train_loader, val_loader, device, num_epochs=70)
+    #1. Classification (Commented out because you already trained it)
+    train_classifier(train_loader, val_loader, device, num_epochs=70)
     
-    # 2. Localizer (Will load frozen encoder weights from classifier.pth)
-    # train_localizer(train_loader, val_loader, device, num_epochs=70)
+    #2. Localizer (Will load frozen encoder weights from classifier.pth)
+    train_localizer(train_loader, val_loader, device, num_epochs=70)
     
-    # 3. Segmentation (Will load frozen encoder weights from classifier.pth)
+    #3. Segmentation (Will load frozen encoder weights from classifier.pth)
     train_segmentation(train_loader, val_loader, device, num_epochs=25)
 
     print("\nAll training complete! Checkpoints saved.")
