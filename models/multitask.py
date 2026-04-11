@@ -32,7 +32,10 @@ class MultiTaskPerceptionModel(nn.Module):
         localization_model = VGG11Localizer(in_channels = in_channels)
         unet_model = VGG11UNet(num_classes = seg_classes, in_channels = in_channels)
 
-        classification_model.load_state_dict(torch.load(classifier_path, map_location='cpu'))
+        classifier_checkpoint = (torch.load(classifier_path, map_location='cpu'))
+        classification_weights = classifier_checkpoint.get("state_dict", classifier_checkpoint)
+        classification_model.load_state_dict(classification_weights)
+
         # classification_model.load_state_dict(torch.load(classifier_path, map_location='cpu'))
         # localization_model.load_state_dict(torch.load(localizer_path, map_location='cpu'))
         # unet_model.load_state_dict(torch.load(unet_path, map_location='cpu'))
