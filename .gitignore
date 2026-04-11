@@ -4,8 +4,9 @@ __pycache__/
 dataset/
 test_local.py
 submission.zip
-my_code.zip
+my_code1.zip
 test_weights.py
 bulldog.jpeg
 pussy_cat.jpg
 classifier.pth
+localizer.pth

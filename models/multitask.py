@@ -24,7 +24,7 @@ class MultiTaskPerceptionModel(nn.Module):
         import gdown
         gdown.download(id="1uYRu6yf_bbjxx_IxIDe9u1paxqmcn6vR", output=classifier_path, quiet=False)
         # gdown.download(id="<classifier.pth drive id>", output=classifier_path, quiet=False)
-        # gdown.download(id="<localizer.pth drive id>", output=localizer_path, quiet=False)
+        gdown.download(id="1wmgYv_vs971Ry8MnN0WdlYc6rMG94q44", output=localizer_path, quiet=False)
         # gdown.download(id="<unet.pth drive id>", output=unet_path, quiet=False)
 
         super().__init__()
@@ -32,20 +32,19 @@ class MultiTaskPerceptionModel(nn.Module):
         localization_model = VGG11Localizer(in_channels = in_channels)
         unet_model = VGG11UNet(num_classes = seg_classes, in_channels = in_channels)
 
-        # 1. Load the downloaded checkpoint file
         classifier_checkpoint = torch.load(classifier_path, map_location='cpu')
-
-        # 2. Extract ONLY the model weights (ignoring epoch/metric metadata)
         if "state_dict" in classifier_checkpoint:
             class_weights = classifier_checkpoint["state_dict"]
         else:
             class_weights = classifier_checkpoint
-
-        # 3. Load the weights STRICTLY. If this crashes, the checkpoint is fundamentally incompatible.
         classification_model.load_state_dict(class_weights, strict=True)
 
-        # classification_model.load_state_dict(torch.load(classifier_path, map_location='cpu'))
-        # localization_model.load_state_dict(torch.load(localizer_path, map_location='cpu'))
+        localizer_checkpoint = torch.load(localizer_path, map_location='cpu')
+        if "state_dict" in localizer_checkpoint:
+            loc_weights = localizer_checkpoint["state_dict"]
+        else:
+            loc_weights = localizer_checkpoint
+        localization_model.load_state_dict(loc_weights, strict=True)
         # unet_model.load_state_dict(torch.load(unet_path, map_location='cpu'))
 
         self.encoder = classification_model.encoder
@@ -76,10 +75,11 @@ class MultiTaskPerceptionModel(nn.Module):
 
         bbox = self.regressor(flattened)
         mask_logits = self.unet_decoder.decode(bottleneck, features)
+        predicted_masks = torch.argmax(mask_logits, dim=1)
 
         return {
             'classification' : class_logits,
             'localization' : bbox,
-            'segmentation' : mask_logits
+            'segmentation' : predicted_masks
         }
 
