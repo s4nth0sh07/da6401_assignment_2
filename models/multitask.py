@@ -75,11 +75,9 @@ class MultiTaskPerceptionModel(nn.Module):
 
         bbox = self.regressor(flattened)
         mask_logits = self.unet_decoder.decode(bottleneck, features)
-        predicted_masks = torch.argmax(mask_logits, dim=1)
-
         return {
             'classification' : class_logits,
             'localization' : bbox,
-            'segmentation' : predicted_masks
+            'segmentation' : mask_logits
         }
 
