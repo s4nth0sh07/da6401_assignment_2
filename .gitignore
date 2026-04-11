@@ -3,3 +3,5 @@ __pycache__/
 .DS_Store
 dataset/
 test_local.py
+submission.zip
+my_code.zip

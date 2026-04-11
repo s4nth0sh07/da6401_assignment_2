@@ -89,3 +89,5 @@ class VGG11Encoder(nn.Module):
             out = layer(out)
 
         return out, feature_dict
+    
+VGG11 = VGG11Encoder

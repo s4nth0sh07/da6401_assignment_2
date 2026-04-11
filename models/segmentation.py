@@ -3,7 +3,7 @@
 
 import torch
 import torch.nn as nn
-from models.vgg11 import VGG11Encoder
+from .vgg11 import VGG11Encoder
 
 class VGG11UNet(nn.Module):
     """U-Net style segmentation network.

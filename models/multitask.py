@@ -3,9 +3,9 @@
 
 import torch
 import torch.nn as nn
-from models.classification import VGG11Classifier
-from models.localization import VGG11Localizer
-from models.segmentation import VGG11UNet
+from .classification import VGG11Classifier
+from .localization import VGG11Localizer
+from .segmentation import VGG11UNet
 
 class MultiTaskPerceptionModel(nn.Module):
     """Shared-backbone multi-task model."""
