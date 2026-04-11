@@ -23,9 +23,8 @@ class MultiTaskPerceptionModel(nn.Module):
         """
         import gdown
         gdown.download(id="1uYRu6yf_bbjxx_IxIDe9u1paxqmcn6vR", output=classifier_path, quiet=False)
-        # gdown.download(id="<classifier.pth drive id>", output=classifier_path, quiet=False)
         gdown.download(id="1wmgYv_vs971Ry8MnN0WdlYc6rMG94q44", output=localizer_path, quiet=False)
-        # gdown.download(id="<unet.pth drive id>", output=unet_path, quiet=False)
+        gdown.download(id="1L8lbryiMGlF5yYy21sR97pHrIRJClg-5", output=unet_path, quiet=False)
 
         super().__init__()
         classification_model = VGG11Classifier(num_classes = num_breeds, in_channels = in_channels)
@@ -45,7 +44,13 @@ class MultiTaskPerceptionModel(nn.Module):
         else:
             loc_weights = localizer_checkpoint
         localization_model.load_state_dict(loc_weights, strict=True)
-        # unet_model.load_state_dict(torch.load(unet_path, map_location='cpu'))
+        
+        unet_checkpoint = torch.load(unet_path, map_location='cpu')
+        if "state_dict" in unet_checkpoint:
+            unet_weights = unet_checkpoint["state_dict"]
+        else:
+            unet_weights = unet_checkpoint
+        unet_model.load_state_dict(unet_weights, strict=True)
 
         self.encoder = classification_model.encoder
         self.adp_pool = nn.AdaptiveAvgPool2d((7, 7))
