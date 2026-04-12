@@ -52,6 +52,7 @@ class MultiTaskPerceptionModel(nn.Module):
             unet_weights = unet_checkpoint
         unet_model.load_state_dict(unet_weights, strict=True)
 
+        #here encoder is same for classifier, regressor and unet they use same VGG11 background
         self.encoder = classification_model.encoder
         self.adp_pool = nn.AdaptiveAvgPool2d((7, 7))
         
@@ -72,13 +73,14 @@ class MultiTaskPerceptionModel(nn.Module):
         """
         # TODO: Implement forward pass.
         bottleneck, features = self.encoder(x, return_features = True)
-
         pooled = self.adp_pool(bottleneck)
         flattened = torch.flatten(pooled, start_dim = 1)
-
+        
         class_logits = self.classifier(flattened)
-
+        #the regressor uses same VGG11 output as classifier, i.e, flattened
         bbox = self.regressor(flattened)
+
+        #the unet uses the bottleneck, features from the VGG11 encoder
         mask_logits = self.unet_decoder.decode(bottleneck, features)
         return {
             'classification' : class_logits,
