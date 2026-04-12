@@ -1,10 +1,4 @@
 
-"""
-inference.py
-Executes training and W&B logging WITHOUT modifying train.py.
-Resumes directly from Task 3 (Segmentation) using Google Drive weights.
-"""
-
 import os
 import torch
 import torch.nn as nn
@@ -13,7 +7,6 @@ from sklearn.metrics import f1_score
 import wandb
 import gdown
 
-# IMPORT EVERYTHING FROM YOUR UNTOUCHED train.py
 from train import get_dataloaders, batch_box_iou
 from models.classification import VGG11Classifier
 from models.localization import VGG11Localizer
@@ -96,7 +89,6 @@ def wandb_train_segmentation(train_loader, val_loader, device, num_epochs=15):
 
         print(f"Epoch [{epoch+1}/{num_epochs}] | Train Loss: {train_loss:.4f} | Train Dice: {train_macro_dice:.4f} | Val Loss: {val_loss:.4f} | Val Dice: {val_macro_dice:.4f}")
 
-        # LOG TASK 3 METRICS
         wandb.log({
             "Task3_Segmentation/Train_Loss": train_loss,
             "Task3_Segmentation/Val_Loss": val_loss,
@@ -117,11 +109,9 @@ if __name__ == "__main__":
     )
     print(f"Hardware Accel: Using {device}")
     
-    # --- DOWNLOAD CLASSIFIER WEIGHTS FROM GOOGLE DRIVE ---
     classifier_path = "classifier.pth"
     if not os.path.exists(classifier_path):
         print("Downloading classifier weights from Google Drive...")
-        # The file ID extracted from your Google Drive link
         file_id = "1uYRu6yf_bbjxx_IxIDe9u1paxqmcn6vR"
         url = f"https://drive.google.com/uc?id={file_id}"
         gdown.download(url, classifier_path, quiet=False)
