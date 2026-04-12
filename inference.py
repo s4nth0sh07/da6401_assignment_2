@@ -253,8 +253,8 @@ if __name__ == "__main__":
 
     # Get the dataloaders from your untouched train.py
     train_loader, val_loader = get_dataloaders(batch_size=16)
-    wandb_train_classifier(train_loader, val_loader, device, num_epochs=60)
-    wandb_train_localizer(train_loader, val_loader, device, num_epochs=50)
+    # wandb_train_classifier(train_loader, val_loader, device, num_epochs=60)
+    # wandb_train_localizer(train_loader, val_loader, device, num_epochs=50)
     wandb_train_segmentation(train_loader, val_loader, device, num_epochs=25)
 
     wandb.finish()

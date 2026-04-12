@@ -311,7 +311,7 @@ if __name__ == "__main__":
     print(f"Hardware Accel: Using {device}")
 
     train_loader, val_loader = get_dataloaders(batch_size=16)
-    train_classifier(train_loader, val_loader, device, num_epochs=70)
+    train_classifier(train_loader, val_loader, device, num_epochs=100)
     train_localizer(train_loader, val_loader, device, num_epochs=70)
     train_segmentation(train_loader, val_loader, device, num_epochs=25)
 
