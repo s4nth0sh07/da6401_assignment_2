@@ -253,11 +253,9 @@ if __name__ == "__main__":
 
     # Get the dataloaders from your untouched train.py
     train_loader, val_loader = get_dataloaders(batch_size=16)
-    
-    # Running 15 epochs per task to ensure it easily finishes within your 3-hour limit
-    wandb_train_classifier(train_loader, val_loader, device, num_epochs=15)
-    wandb_train_localizer(train_loader, val_loader, device, num_epochs=15)
-    wandb_train_segmentation(train_loader, val_loader, device, num_epochs=15)
+    wandb_train_classifier(train_loader, val_loader, device, num_epochs=60)
+    wandb_train_localizer(train_loader, val_loader, device, num_epochs=50)
+    wandb_train_segmentation(train_loader, val_loader, device, num_epochs=25)
 
     wandb.finish()
     print("\nAll training complete! Checkpoints saved and W&B logged.")
